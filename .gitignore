@@ -1,0 +1,12 @@
+node_modules
+.next
+out
+coverage
+.env
+.env*.local
+*.log
+.serve*.log
+*.tsbuildinfo
+dist
+build
+prisma/migrations/dev.db

@@ -1,0 +1,460 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  OWNER
+  ADMIN
+  EDITOR
+}
+
+enum AdminStatus {
+  ACTIVE
+  BLOCKED
+  DISABLED
+  PENDING_SECURITY_SETUP
+}
+
+enum ProductStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum OrderStatus {
+  NEW
+  CONTACT_STARTED
+  WAITING_CONFIRMATION
+  CONFIRMED
+  IN_PRODUCTION
+  READY
+  SENT
+  DELIVERED
+  CANCELED
+}
+
+enum ContactStatus {
+  NEW
+  READ
+  RESPONDED
+  ARCHIVED
+}
+
+enum AuditResult {
+  SUCCESS
+  FAILURE
+}
+
+enum AuditAction {
+  LOGIN_SUCCESS
+  LOGIN_FAILURE
+  LOGOUT
+  TWO_FACTOR_ENABLED
+  TWO_FACTOR_DISABLED
+  RECOVERY_CODE_USED
+  ADMIN_CREATED
+  ADMIN_ROLE_CHANGED
+  ADMIN_BLOCKED
+  PRODUCT_CREATED
+  PRODUCT_UPDATED
+  PRODUCT_DELETED
+  IMAGE_UPLOADED
+  IMAGE_REMOVED
+  CATEGORY_CHANGED
+  COLOR_CHANGED
+  ORDER_CHANGED
+  SETTINGS_CHANGED
+  PASSWORD_RESET_REQUESTED
+  PASSWORD_RESET_COMPLETED
+}
+
+enum AdminChallengeType {
+  LOGIN_TOTP
+  SETUP_TOTP
+}
+
+model AdminUser {
+  id                         String                     @id @default(cuid())
+  name                       String
+  email                      String                     @unique
+  passwordHash               String
+  role                       AdminRole                  @default(EDITOR)
+  status                     AdminStatus                @default(PENDING_SECURITY_SETUP)
+  mustChangePassword         Boolean                    @default(false)
+  twoFactorEnabled           Boolean                    @default(false)
+  encryptedTwoFactorSecret   String?
+  twoFactorConfirmedAt       DateTime?
+  failedLoginCount           Int                        @default(0)
+  lockedUntil                DateTime?
+  lastLoginAt                DateTime?
+  createdAt                  DateTime                   @default(now())
+  updatedAt                  DateTime                   @updatedAt
+  deletedAt                  DateTime?
+  sessions                   AdminSession[]
+  recoveryCodes              AdminRecoveryCode[]
+  loginAttempts              LoginAttempt[]
+  passwordResetTokens        PasswordResetToken[]
+  loginChallenges            AdminLoginChallenge[]
+  auditLogs                  AuditLog[]                 @relation("ActorAuditLogs")
+  orderHistories             OrderHistory[]             @relation("OrderHistoryActor")
+  assignedOrderRequests      OrderRequest[]             @relation("OrderAssignee")
+
+  @@index([role])
+  @@index([status])
+}
+
+model AdminLoginChallenge {
+  id          String             @id @default(cuid())
+  adminUserId String
+  tokenHash   String             @unique
+  type        AdminChallengeType
+  attempts    Int                @default(0)
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime           @default(now())
+  adminUser   AdminUser          @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId, type])
+  @@index([expiresAt])
+}
+
+model AdminSession {
+  id          String    @id @default(cuid())
+  adminUserId String
+  tokenHash   String    @unique
+  csrfToken   String
+  ipAddress   String?
+  userAgent   String?
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  rotatedAt   DateTime?
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId])
+  @@index([expiresAt])
+}
+
+model AdminRecoveryCode {
+  id          String    @id @default(cuid())
+  adminUserId String
+  codeHash    String
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId, usedAt])
+}
+
+model LoginAttempt {
+  id          String     @id @default(cuid())
+  adminUserId String?
+  email       String
+  ipAddress   String?
+  userAgent   String?
+  successful  Boolean
+  reason      String?
+  createdAt   DateTime   @default(now())
+  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([email, createdAt])
+  @@index([ipAddress, createdAt])
+}
+
+model PasswordResetToken {
+  id          String    @id @default(cuid())
+  adminUserId String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId])
+  @@index([expiresAt])
+}
+
+model AuditLog {
+  id             String       @id @default(cuid())
+  adminUserId    String?
+  action         AuditAction
+  entity         String
+  entityId       String?
+  ipAddress      String?
+  userAgent      String?
+  previousValues Json?
+  newValues      Json?
+  result         AuditResult
+  errorMessage   String?
+  createdAt      DateTime     @default(now())
+  adminUser      AdminUser?   @relation("ActorAuditLogs", fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([adminUserId, createdAt])
+  @@index([action, createdAt])
+  @@index([entity, entityId])
+}
+
+model Category {
+  id          String    @id @default(cuid())
+  name        String
+  slug        String    @unique
+  description String?
+  coverImage  String?
+  displayOrder Int      @default(0)
+  isActive    Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+  products    Product[]
+
+  @@index([isActive, displayOrder])
+}
+
+model Color {
+  id           String         @id @default(cuid())
+  name         String
+  slug         String         @unique
+  hexCode      String
+  swatchImage  String?
+  isActive     Boolean        @default(true)
+  displayOrder Int            @default(0)
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  deletedAt    DateTime?
+  products     ProductColor[]
+  images       ProductImage[]
+  orderItems   OrderRequestItem[]
+
+  @@index([isActive, displayOrder])
+}
+
+model Product {
+  id                    String             @id @default(cuid())
+  name                  String
+  slug                  String             @unique
+  shortDescription      String
+  fullDescription       String
+  basePriceCents        Int
+  productionTime        String
+  materials             String?
+  dimensions            String?
+  weightGrams           Int?
+  careInstructions      String?
+  customizationOptions  String?
+  status                ProductStatus      @default(DRAFT)
+  isFeatured            Boolean            @default(false)
+  seoTitle              String?
+  seoDescription        String?
+  categoryId            String
+  publishedAt           DateTime?
+  archivedAt            DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+  deletedAt             DateTime?
+  category              Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  colors                ProductColor[]
+  images                ProductImage[]
+  orderItems            OrderRequestItem[]
+
+  @@index([categoryId])
+  @@index([status, isFeatured])
+  @@index([createdAt])
+}
+
+model ProductColor {
+  id              String         @id @default(cuid())
+  productId       String
+  colorId         String
+  isAvailable     Boolean        @default(true)
+  priceDeltaCents Int            @default(0)
+  internalNote    String?
+  displayOrder    Int            @default(0)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  product         Product        @relation(fields: [productId], references: [id], onDelete: Cascade)
+  color           Color          @relation(fields: [colorId], references: [id], onDelete: Restrict)
+  images          ProductImage[]
+
+  @@unique([productId, colorId])
+  @@index([productId, isAvailable])
+  @@index([colorId])
+}
+
+model ProductImage {
+  id             String        @id @default(cuid())
+  productId      String
+  colorId        String?
+  productColorId String?
+  url            String
+  publicId       String
+  width          Int
+  height         Int
+  format         String
+  sizeBytes      Int
+  altText        String
+  displayOrder   Int           @default(0)
+  isPrimary      Boolean       @default(false)
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  product        Product       @relation(fields: [productId], references: [id], onDelete: Cascade)
+  color          Color?        @relation(fields: [colorId], references: [id], onDelete: SetNull)
+  productColor   ProductColor? @relation(fields: [productColorId], references: [id], onDelete: SetNull)
+
+  @@index([productId, displayOrder])
+  @@index([colorId])
+  @@index([publicId])
+}
+
+model Customer {
+  id                 String          @id @default(cuid())
+  name               String
+  phone              String
+  city               String
+  state              String
+  privacyAcceptedAt  DateTime
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  orderRequests      OrderRequest[]
+  contactMessages    ContactMessage[]
+
+  @@index([phone])
+}
+
+model OrderRequest {
+  id                 String             @id @default(cuid())
+  code               String             @unique
+  customerId         String
+  status             OrderStatus        @default(NEW)
+  estimatedValueCents Int
+  finalValueCents    Int?
+  paymentMethod      String?
+  agreedDeadline     DateTime?
+  trackingCode       String?
+  customerNotes      String?
+  internalNotes      String?
+  productUrl         String
+  assignedAdminId    String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  customer           Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  assignedAdmin      AdminUser?         @relation("OrderAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  items              OrderRequestItem[]
+  history            OrderHistory[]
+
+  @@index([customerId])
+  @@index([status, createdAt])
+  @@index([assignedAdminId])
+}
+
+model OrderRequestItem {
+  id              String       @id @default(cuid())
+  orderRequestId  String
+  productId       String
+  colorId         String?
+  productName     String
+  colorName       String?
+  quantity        Int
+  unitPriceCents  Int
+  customization   String?
+  notes           String?
+  createdAt       DateTime     @default(now())
+  orderRequest    OrderRequest @relation(fields: [orderRequestId], references: [id], onDelete: Cascade)
+  product         Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  color           Color?       @relation(fields: [colorId], references: [id], onDelete: SetNull)
+
+  @@index([orderRequestId])
+  @@index([productId])
+  @@index([colorId])
+}
+
+model OrderHistory {
+  id             String       @id @default(cuid())
+  orderRequestId String
+  adminUserId    String?
+  previousStatus OrderStatus?
+  newStatus      OrderStatus?
+  note           String?
+  previousValues Json?
+  newValues      Json?
+  createdAt      DateTime     @default(now())
+  orderRequest   OrderRequest @relation(fields: [orderRequestId], references: [id], onDelete: Cascade)
+  adminUser      AdminUser?   @relation("OrderHistoryActor", fields: [adminUserId], references: [id], onDelete: SetNull)
+
+  @@index([orderRequestId, createdAt])
+  @@index([adminUserId])
+}
+
+model ContactMessage {
+  id          String        @id @default(cuid())
+  customerId  String?
+  name        String
+  email       String?
+  phone       String?
+  subject     String?
+  message     String
+  status      ContactStatus @default(NEW)
+  spamScore   Int           @default(0)
+  ipAddress   String?
+  userAgent   String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  customer    Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([email])
+  @@index([phone])
+}
+
+model Testimonial {
+  id           String    @id @default(cuid())
+  customerName String
+  city         String?
+  quote        String
+  rating       Int       @default(5)
+  isActive     Boolean   @default(true)
+  displayOrder Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([isActive, displayOrder])
+}
+
+model SiteSettings {
+  id                         String   @id @default("site")
+  brandName                  String   @default("Ale Carrari")
+  logoUrl                    String?
+  faviconUrl                 String?
+  whatsappNumber             String?
+  instagramUrl               String?
+  email                      String?
+  address                    String?
+  businessHours              String?
+  bannerText                 String?
+  bannerImageUrl             String?
+  aboutText                  String?
+  founderPhotoUrl            String?
+  defaultProductionTime      String?
+  madeToOrderMessage         String?
+  privacyPolicy              String?
+  termsOfUse                 String?
+  footerInformation          String?
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+}
+
+model FAQ {
+  id           String   @id @default(cuid())
+  question     String
+  answer       String
+  isActive     Boolean  @default(true)
+  displayOrder Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([isActive, displayOrder])
+}
